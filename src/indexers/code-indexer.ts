@@ -2,6 +2,14 @@ import type { SymbolRow } from "../store/database.js";
 import type { Statements } from "../store/database.js";
 import type { FileEntry } from "../utils/files.js";
 import { getLanguage } from "../utils/project.js";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+import { existsSync } from "node:fs";
+
+// Resolve the bundled grammars directory relative to this file
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+const BUNDLED_GRAMMARS_DIR = join(__dirname, "..", "..", "grammars");
 
 /**
  * Language-specific tree-sitter queries for symbol extraction.
@@ -239,8 +247,9 @@ function walkTree(
   return symbols;
 }
 
-// Tree-sitter parser instance (lazily initialized)
-let Parser: any = null;
+// Tree-sitter parser + language instances (lazily initialized)
+let TreeSitterParser: any = null;
+let TreeSitterLanguage: any = null;
 const languageParsers = new Map<string, any>();
 
 // Map our language names to tree-sitter grammar package names
@@ -264,49 +273,43 @@ const GRAMMAR_MAP: Record<string, string> = {
  * Called once, subsequent calls return the cached parser.
  */
 async function getParser(language: string): Promise<any | null> {
-  if (!Parser) {
-    // web-tree-sitter uses declare module with Parser class
-    // Dynamic import resolves differently across TS/ESM — cast to any for safety
+  if (!TreeSitterParser) {
+    // web-tree-sitter v0.25+ exports Parser and Language as named exports
     const mod = await import("web-tree-sitter") as any;
-    const TreeSitter = mod.default?.Parser ?? mod.default ?? mod.Parser ?? mod;
-    if (typeof TreeSitter.init === "function") {
-      await TreeSitter.init();
+    TreeSitterParser = mod.Parser;
+    TreeSitterLanguage = mod.Language;
+
+    if (typeof TreeSitterParser.init === "function") {
+      await TreeSitterParser.init();
     }
-    Parser = TreeSitter;
   }
 
   const grammarName = GRAMMAR_MAP[language];
   if (!grammarName) return null;
 
   if (!languageParsers.has(language)) {
-    try {
-      // Try to load the WASM file from common locations
-      const wasmPaths = [
-        `./tree-sitter-${grammarName}.wasm`,
-        `node_modules/tree-sitter-${grammarName}/tree-sitter-${grammarName}.wasm`,
-        `${process.env.HOME}/.contextlens/grammars/tree-sitter-${grammarName}.wasm`,
-      ];
+    // Load WASM grammar — check bundled dir first, then user's custom grammars
+    const wasmPaths = [
+      join(BUNDLED_GRAMMARS_DIR, `tree-sitter-${grammarName}.wasm`),
+      `${process.env.HOME}/.contextlens/grammars/tree-sitter-${grammarName}.wasm`,
+    ];
 
-      let loaded = false;
-      for (const wasmPath of wasmPaths) {
-        try {
-          const lang = await Parser.Language.load(wasmPath);
-          const parser = new Parser();
-          parser.setLanguage(lang);
-          languageParsers.set(language, parser);
-          loaded = true;
-          break;
-        } catch {
-          continue;
-        }
+    let loaded = false;
+    for (const wasmPath of wasmPaths) {
+      if (!existsSync(wasmPath)) continue;
+      try {
+        const lang = await TreeSitterLanguage.load(wasmPath);
+        const parser = new TreeSitterParser();
+        parser.setLanguage(lang);
+        languageParsers.set(language, parser);
+        loaded = true;
+        break;
+      } catch {
+        continue;
       }
-
-      if (!loaded) {
-        return null;
-      }
-    } catch {
-      return null;
     }
+
+    if (!loaded) return null;
   }
 
   return languageParsers.get(language) ?? null;

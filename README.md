@@ -49,7 +49,7 @@ ContextLens is honest about the math:
 
 ### Supported Languages (Code Indexing)
 
-Tree-sitter WASM grammars provide AST-level symbol extraction for:
+All 11 tree-sitter WASM grammars are **bundled** — no additional downloads needed:
 
 | Language | Extensions | Symbol Types |
 |----------|-----------|--------------|
@@ -229,16 +229,18 @@ On subsequent `index` calls, only files with changed content hashes are re-index
 
 ## Benchmarks
 
-Measured on a 25K LOC TypeScript project (149 files, ~500 symbols):
+Measured on a 26K LOC TypeScript/React project (179 files, 2,348 symbols, 127 doc sections):
 
 | Metric | Value |
 |--------|-------|
-| Cold index time | ~3.5 seconds |
-| Incremental index (5 changed files) | ~200ms |
+| Cold index time (with tree-sitter) | **2.2 seconds** |
+| Incremental index (no changes) | **39ms** |
+| Symbols extracted | **2,348** (functions, variables, types, interfaces, classes) |
+| Doc sections extracted | **127** |
 | Search latency | ~15ms |
 | Tool description overhead | ~1,200 tokens |
 | Average retrieval size | ~800 tokens |
-| DB size on disk | ~2.1 MB |
+| DB size on disk | **2.5 MB** |
 
 ### Token Efficiency vs Reading Full Files
 

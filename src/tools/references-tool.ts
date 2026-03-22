@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type Database from "better-sqlite3";
 import type { Statements } from "../store/database.js";
 
@@ -31,9 +33,6 @@ export function handleReferences(
 
   // Get all files that might contain the reference
   const allFiles = stmts.getAllFiles.all() as Array<{ path: string; hash: string }>;
-
-  const { readFileSync } = require("node:fs");
-  const { join } = require("node:path");
 
   for (const file of allFiles) {
     try {
