@@ -19,38 +19,132 @@ Built for AI coding agents that burn through context windows reading full files 
 
 ## The Problem
 
-Most coding agents default to reading entire files. A 300-line file costs ~2,400 tokens — even when you only need one 20-line function. Multiply that by dozens of file reads per session and your context window fills up fast.
+Every file read by an AI agent costs tokens — even when it only needs one function from a 300-line file.
 
-**ContextLens fixes this.** Parse once, retrieve precisely.
+```mermaid
+flowchart LR
+    A["🤖 Agent needs\ngetSession()"] --> B{Without\nContextLens}
+    B --> C["Read auth.ts\n~3,200 tokens"]
+    B --> D["Read middleware.ts\n~2,800 tokens"]
+    B --> E["Read types.ts\n~1,600 tokens"]
+    C & D & E --> F["😰 7,600 tokens\nfor one function"]
 
-```
-Full file read    ████████████████████████████  3,200 tokens
-ContextLens get   ████████                        800 tokens   ← 75% savings
+    A --> G{With\nContextLens}
+    G --> H["search('getSession')\n~600 tokens"]
+    H --> I["get(id, max=500)\n~500 tokens"]
+    I --> J["✅ 1,100 tokens\nExact result"]
 ```
 
 ---
 
-## How It Works
+## Architecture
 
-ContextLens indexes your codebase once using **tree-sitter AST parsing** and stores everything in a local SQLite database. Your agent then calls 7 focused MCP tools instead of reading files directly.
+ContextLens indexes your codebase once using **tree-sitter AST parsing** and stores everything in a local SQLite database. Your agent queries the index instead of reading files.
 
+```mermaid
+flowchart TD
+    subgraph src["Your Project"]
+        direction LR
+        ts[".ts / .tsx"]
+        js[".js / .jsx"]
+        py[".py"]
+        go[".go / .rs"]
+        md[".md / .rst"]
+    end
+
+    subgraph parse["Parse Layer"]
+        ast["tree-sitter\nAST Parser"]
+        doc["Heading\nHierarchy Parser"]
+    end
+
+    subgraph idx["SQLite Index  (~/.contextlens/project/index.db)"]
+        sym["Symbols\nfunctions · classes · types · exports"]
+        sec["Doc Sections\nheadings · content blocks"]
+        fts["FTS5 Full-Text\n+ Trigram Fuzzy Index"]
+    end
+
+    subgraph tools["7 MCP Tools — 1,200 token overhead"]
+        direction LR
+        s["search"]
+        g["get"]
+        o["outline"]
+        r["references"]
+        c["context"]
+        st["status"]
+    end
+
+    agent["🤖 AI Agent"]
+
+    ts & js & py & go --> ast
+    md --> doc
+    ast --> sym
+    doc --> sec
+    sym & sec --> fts
+    fts --> tools
+    tools <--> agent
 ```
-Your Codebase                   SQLite Index              AI Agent
-─────────────                   ────────────              ────────
-src/                            symbols                   search("auth")
-  auth/                    →    sections        →         get(id, 500 tokens)
-  components/                   FTS5 index                context("getSession")
-  lib/                          trigram index             references("User")
-docs/
-  *.md
+
+---
+
+## Agent Workflow
+
+```mermaid
+sequenceDiagram
+    participant Agent as 🤖 AI Agent
+    participant CL as ContextLens
+    participant DB as SQLite Index
+
+    Agent->>CL: index()
+    CL->>DB: walk files → parse AST → extract symbols
+    DB-->>CL: 2,348 symbols · 127 sections
+    CL-->>Agent: ready in 2.2s
+
+    Agent->>CL: search("auth middleware")
+    CL->>DB: FTS5 query + trigram fuzzy
+    DB-->>CL: 10 ranked matches
+    CL-->>Agent: ~600 tokens
+
+    Agent->>CL: get("src/auth.ts::getSession", max_tokens=500)
+    CL->>DB: fetch symbol by ID
+    DB-->>CL: function body + signature
+    CL-->>Agent: ~500 tokens
+
+    Agent->>CL: references("getSession")
+    CL->>DB: scan call sites
+    DB-->>CL: 8 usages across 4 files
+    CL-->>Agent: ~400 tokens
 ```
+
+---
+
+## Token Savings
+
+Measured on a 26K LOC TypeScript/React project (179 files, 2,348 symbols):
+
+```mermaid
+xychart-beta
+    title "Tokens consumed — Full file read vs ContextLens"
+    x-axis ["Find function", "Search + retrieve", "3 related fns", "i18n keys (7 files)"]
+    y-axis "Tokens" 0 --> 25000
+    bar [3200, 9200, 15000, 22400]
+    bar [800, 1400, 4200, 4500]
+```
+
+| Scenario | Full read | ContextLens | Savings |
+|----------|----------:|------------:|:-------:|
+| Find one function in 800-line file | 3,200 | 800 | **75%** |
+| Search + retrieve from 2,300-line file | 9,200 | 1,400 | **85%** |
+| Explore 3 related functions across files | 15,000 | 4,200 | **72%** |
+| i18n keys across 7 locale files | 22,400 | 4,500 | **80%** |
+
+> **~1.9× more tasks per context window** in typical multi-call coding sessions.
 
 ---
 
 ## Tools
 
 | Tool | What it does | Typical cost |
-|------|-------------|-------------|
+|------|-------------|:------------:|
 | `index` | Parse & index project (incremental) | ~200 tokens |
 | `search` | Find symbols/sections by name — fuzzy + stemmed | ~600 tokens |
 | `get` | Retrieve content by ID with token budget | ~800 tokens |
@@ -59,22 +153,13 @@ docs/
 | `context` | Smart bundle — target + related + references | ~2,000 tokens |
 | `status` | Index stats and health check | ~200 tokens |
 
-**Total tool description overhead: ~1,200 tokens** — compare to typical MCP servers at 4,000–7,000 tokens.
+**Total tool description overhead: ~1,200 tokens** — vs 4,000–7,000 for typical MCP servers.
 
----
-
-## Token Savings
-
-Measured on a 26K LOC TypeScript/React project (179 files, 2,348 symbols):
-
-| Scenario | Full file read | ContextLens | Savings |
-|----------|--------------|-------------|---------|
-| Find one function in 800-line file | 3,200 tokens | 800 tokens | **75%** |
-| Search + retrieve from 2,300-line file | 9,200 tokens | 1,400 tokens | **85%** |
-| Explore 3 related functions across files | 15,000 tokens | 4,200 tokens | **72%** |
-| i18n keys across 7 locale files | 22,400 tokens | 4,500 tokens | **80%** |
-
-> **Real-world result:** ~1.9× more tasks per context window in multi-call coding sessions.
+```mermaid
+pie title Tool overhead comparison
+    "ContextLens (1,200)" : 1200
+    "Typical MCP server (5,800)" : 5800
+```
 
 ---
 
@@ -164,7 +249,7 @@ Add to `~/.gemini/settings.json`:
 <details>
 <summary><strong>GitHub Copilot (VS Code)</strong></summary>
 
-Add to your VS Code `settings.json`:
+Add to VS Code `settings.json`:
 
 ```json
 {
@@ -188,56 +273,36 @@ Add to `.cursor/mcp.json` or `.windsurf/mcp.json` using the same format as Claud
 
 ---
 
-## Usage
-
-Once connected, the typical agent workflow:
-
-```
-1.  index     →  parse project once (~2–5s cold, ~40ms incremental)
-2.  search    →  find symbols by name or concept
-3.  get       →  retrieve exactly what's needed (with token budget)
-4.  context   →  deeper look — target + related + callers
-```
-
-### Token budget control
-
-Every retrieval tool accepts `max_tokens` to cap response size:
-
-```
-get({ id: "src/lib/auth.ts::getSession", max_tokens: 500 })
-```
-
-Content exceeding the budget is truncated at the nearest line boundary with a `[truncated]` marker.
-
----
-
 ## Language & Format Support
 
-### Code (tree-sitter AST)
+```mermaid
+flowchart LR
+    subgraph code["Code — tree-sitter AST (bundled grammars)"]
+        direction TB
+        ts["TypeScript / TSX"]
+        js["JavaScript / JSX"]
+        py["Python"]
+        go["Go"]
+        rs["Rust"]
+    end
 
-| Language | Extensions |
-|----------|-----------|
-| TypeScript / TSX | `.ts` `.tsx` |
-| JavaScript / JSX | `.js` `.jsx` |
-| Python | `.py` |
-| Go | `.go` |
-| Rust | `.rs` |
+    subgraph docs["Docs — heading hierarchy"]
+        direction TB
+        md["Markdown / MDX"]
+        rst["reStructuredText"]
+        txt["Plain text / AsciiDoc"]
+    end
 
-All grammars are **bundled** — no additional downloads. Other languages fall back to regex extraction.
-
-### Docs (heading hierarchy)
-
-`.md` · `.mdx` · `.rst` · `.txt` · `.adoc`
+    code & docs --> idx["SQLite Index"]
+```
 
 ---
 
 ## Performance
 
-Measured on a 26K LOC project (179 files):
-
 | Metric | Value |
-|--------|-------|
-| Cold index | **2.2s** |
+|--------|------:|
+| Cold index (26K LOC) | **2.2s** |
 | Incremental index (no changes) | **39ms** |
 | Search latency | ~15ms |
 | DB size | **2.5 MB** |
@@ -247,30 +312,12 @@ Measured on a 26K LOC project (179 files):
 
 ## Limitations
 
-- **No semantic search** — keyword + fuzzy matching only. Finds `parseDate` from `parse` but not "timestamp formatter" from natural language.
-- **No file watching** — index is updated when you call `index`, not on file changes.
-- **Single project scope** — one root per instance. For monorepos, indexes from the `.git` root.
-- **Large files** — files over 1MB are indexed; symbols over 5,000 lines may hit token budget limits.
-
----
-
-## Prerequisites
-
-- **Node.js 20+** (LTS recommended)
-- Any MCP-compatible coding agent
-
-### Platform Support
-
-| Platform | Status |
-|----------|--------|
-| macOS (Apple Silicon & Intel) | Fully supported |
-| Linux (x64, arm64) | Fully supported |
-| Windows (x64) | Supported (WSL recommended) |
+- **No semantic search** — keyword + fuzzy only. Finds `parseDate` from `parse`, not "timestamp formatter" from natural language. → See [ContextLens Turbo](https://github.com/cukeric/contextlense-turbo) for semantic search.
+- **No file watching** — index updates when you call `index`, not on file changes.
+- **Single project scope** — indexes from the `.git` root.
 
 ---
 
 ## License
 
-MIT — Copyright (c) 2026 [Davor Cukeric](https://davor.cukeric.com)
-
-[github.com/cukeric](https://github.com/cukeric)
+MIT — Copyright (c) 2026 [Davor Cukeric](https://davor.cukeric.com) · [github.com/cukeric](https://github.com/cukeric)
