@@ -1,81 +1,86 @@
-# @cukeric/contextlens
+<div align="center">
 
-Token-efficient MCP server for precise code and documentation retrieval. Indexes your codebase once, then serves exactly the symbols and sections you need — nothing more.
+# ContextLens
 
-Built for AI coding agents (Claude Code, Gemini CLI, Copilot CLI, Windsurf, Cursor) that burn through context windows reading full files when they only need one function.
+**Token-efficient MCP server for precise code & doc retrieval**
 
-## What It Does
+[![npm version](https://img.shields.io/npm/v/@cukeric/contextlens?style=flat-square&color=4F7CAC)](https://www.npmjs.com/package/@cukeric/contextlens)
+[![Node.js 20+](https://img.shields.io/badge/node-20%2B-brightgreen?style=flat-square)](https://nodejs.org)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
+[![MCP Compatible](https://img.shields.io/badge/MCP-compatible-purple?style=flat-square)](https://modelcontextprotocol.io)
 
-ContextLens parses your code into an AST (via tree-sitter) and your docs into a heading hierarchy, stores everything in a local SQLite index, then exposes 7 MCP tools for precise retrieval:
+Built for AI coding agents that burn through context windows reading full files when they only need one function.
 
-| Tool | Purpose | Typical Response |
-|------|---------|-----------------|
-| `index` | Index project code and docs (incremental) | Stats summary |
-| `search` | Find symbols/sections by name (fuzzy + stemmed) | 10 results, ~600 tokens |
-| `get` | Retrieve content by ID with token budget | Exact symbol/section, ~800 tokens |
-| `outline` | File structure (symbols for code, headings for docs) | Skeleton, ~400 tokens |
-| `references` | Find where a symbol is used | Usage locations, ~500 tokens |
-| `context` | Smart bundle: target + related + references | Full context, ~2000 tokens |
-| `status` | Index stats and health | Summary, ~200 tokens |
+**Claude Code · Gemini CLI · GitHub Copilot · Cursor · Windsurf**
 
-**7 tools = ~1,200 tokens of tool description overhead.** Compare to typical MCP servers with 20+ tools consuming 4,000-7,000 tokens.
+</div>
 
-## Why This Exists
+---
 
-Most MCP code servers claim "95% token reduction" but:
-- Inject 3,000-5,000 tokens of tool descriptions into every message
-- Compare "read entire file" vs "read one function" (unfair baseline)
-- Don't account for multi-call workflows
+## The Problem
 
-ContextLens is honest about the math:
-- **Tool overhead:** ~1,200 tokens (vs 4,700+ for alternatives)
-- **Typical retrieval:** ~800 tokens per call (vs reading full files at 3,000-5,000)
-- **Real-world savings:** 65-80% in typical multi-call coding sessions
-- **Session longevity:** ~1.9x more tasks before context window fills up
+Most coding agents default to reading entire files. A 300-line file costs ~2,400 tokens — even when you only need one 20-line function. Multiply that by dozens of file reads per session and your context window fills up fast.
 
-## Prerequisites
+**ContextLens fixes this.** Parse once, retrieve precisely.
 
-- **Node.js 20+** (LTS recommended)
-- **npm 9+** or compatible package manager
-- A coding agent that supports MCP (Model Context Protocol)
+```
+Full file read    ████████████████████████████  3,200 tokens
+ContextLens get   ████████                        800 tokens   ← 75% savings
+```
 
-### Supported Platforms
+---
 
-| Platform | Status |
-|----------|--------|
-| macOS (Apple Silicon & Intel) | Fully supported |
-| Linux (x64, arm64) | Fully supported |
-| Windows (x64) | Supported (via WSL recommended for best results) |
+## How It Works
 
-### Supported Languages (Code Indexing)
+ContextLens indexes your codebase once using **tree-sitter AST parsing** and stores everything in a local SQLite database. Your agent then calls 7 focused MCP tools instead of reading files directly.
 
-All 11 tree-sitter WASM grammars are **bundled** — no additional downloads needed:
+```
+Your Codebase                   SQLite Index              AI Agent
+─────────────                   ────────────              ────────
+src/                            symbols                   search("auth")
+  auth/                    →    sections        →         get(id, 500 tokens)
+  components/                   FTS5 index                context("getSession")
+  lib/                          trigram index             references("User")
+docs/
+  *.md
+```
 
-| Language | Extensions | Symbol Types |
-|----------|-----------|--------------|
-| TypeScript | `.ts` | functions, classes, interfaces, types, enums, exports |
-| TSX | `.tsx` | Same as TypeScript + JSX components |
-| JavaScript | `.js` | functions, classes, variables, exports |
-| JSX | `.jsx` | Same as JavaScript |
-| Python | `.py` | functions, classes, decorated definitions |
-| Go | `.go` | functions, methods, types |
-| Rust | `.rs` | functions, structs, enums, traits, impls |
+---
 
-Languages without tree-sitter grammar support fall back to regex-based extraction (less precise but still functional for basic symbol discovery).
+## Tools
 
-### Supported Formats (Doc Indexing)
+| Tool | What it does | Typical cost |
+|------|-------------|-------------|
+| `index` | Parse & index project (incremental) | ~200 tokens |
+| `search` | Find symbols/sections by name — fuzzy + stemmed | ~600 tokens |
+| `get` | Retrieve content by ID with token budget | ~800 tokens |
+| `outline` | File skeleton — symbols for code, headings for docs | ~400 tokens |
+| `references` | Find all usages of a symbol | ~500 tokens |
+| `context` | Smart bundle — target + related + references | ~2,000 tokens |
+| `status` | Index stats and health check | ~200 tokens |
 
-| Format | Extensions | Parsing |
-|--------|-----------|---------|
-| Markdown | `.md` | ATX + Setext headings, code fence skipping |
-| MDX | `.mdx` | Markdown + JSX stripping |
-| reStructuredText | `.rst` | Basic heading detection |
-| Plain text | `.txt` | Heading heuristics |
-| AsciiDoc | `.adoc` | Basic heading detection |
+**Total tool description overhead: ~1,200 tokens** — compare to typical MCP servers at 4,000–7,000 tokens.
+
+---
+
+## Token Savings
+
+Measured on a 26K LOC TypeScript/React project (179 files, 2,348 symbols):
+
+| Scenario | Full file read | ContextLens | Savings |
+|----------|--------------|-------------|---------|
+| Find one function in 800-line file | 3,200 tokens | 800 tokens | **75%** |
+| Search + retrieve from 2,300-line file | 9,200 tokens | 1,400 tokens | **85%** |
+| Explore 3 related functions across files | 15,000 tokens | 4,200 tokens | **72%** |
+| i18n keys across 7 locale files | 22,400 tokens | 4,500 tokens | **80%** |
+
+> **Real-world result:** ~1.9× more tasks per context window in multi-call coding sessions.
+
+---
 
 ## Installation
 
-### Option 1: npx (Zero Install)
+### Option 1 — npx (Zero install, recommended)
 
 Add to your project's `.mcp.json`:
 
@@ -91,13 +96,11 @@ Add to your project's `.mcp.json`:
 }
 ```
 
-### Option 2: Global Install
+### Option 2 — Global install
 
 ```bash
 npm install -g @cukeric/contextlens
 ```
-
-Then add to `.mcp.json`:
 
 ```json
 {
@@ -110,16 +113,12 @@ Then add to `.mcp.json`:
 }
 ```
 
-### Option 3: Local Dev Install
+### Option 3 — Local dev
 
 ```bash
 git clone git@github.com:cukeric/contextlens.git
-cd contextlens
-npm install
-npm run build
+cd contextlens && npm install && npm run build
 ```
-
-Then point your `.mcp.json` to the local build:
 
 ```json
 {
@@ -133,13 +132,19 @@ Then point your `.mcp.json` to the local build:
 }
 ```
 
-## Agent-Specific Setup
+---
 
-### Claude Code
+## Agent Setup
 
-Add to your project's `.mcp.json` (see Installation above). Claude Code reads this file automatically.
+<details>
+<summary><strong>Claude Code</strong></summary>
 
-### Gemini CLI
+Add the `.mcp.json` config from Option 1 to your project root. Claude Code reads it automatically.
+
+</details>
+
+<details>
+<summary><strong>Gemini CLI</strong></summary>
 
 Add to `~/.gemini/settings.json`:
 
@@ -154,7 +159,10 @@ Add to `~/.gemini/settings.json`:
 }
 ```
 
-### GitHub Copilot CLI
+</details>
+
+<details>
+<summary><strong>GitHub Copilot (VS Code)</strong></summary>
 
 Add to your VS Code `settings.json`:
 
@@ -169,94 +177,100 @@ Add to your VS Code `settings.json`:
 }
 ```
 
-### Cursor / Windsurf
+</details>
+
+<details>
+<summary><strong>Cursor / Windsurf</strong></summary>
 
 Add to `.cursor/mcp.json` or `.windsurf/mcp.json` using the same format as Claude Code.
 
+</details>
+
+---
+
 ## Usage
 
-Once connected, the agent can use ContextLens tools automatically. The typical workflow:
+Once connected, the typical agent workflow:
 
 ```
-1. Agent calls `index` to index the project (first time only, ~3-5 seconds)
-2. Agent calls `search` to find relevant symbols ("auth middleware", "parseDate")
-3. Agent calls `get` with a token budget to retrieve just the code it needs
-4. Agent calls `context` for deeper exploration (target + related + references)
+1.  index     →  parse project once (~2–5s cold, ~40ms incremental)
+2.  search    →  find symbols by name or concept
+3.  get       →  retrieve exactly what's needed (with token budget)
+4.  context   →  deeper look — target + related + callers
 ```
 
-### Token Budget Control
+### Token budget control
 
-Every retrieval tool accepts `max_tokens` to prevent context blowouts:
+Every retrieval tool accepts `max_tokens` to cap response size:
 
 ```
 get({ id: "src/lib/auth.ts::getSession", max_tokens: 500 })
 ```
 
-If the content exceeds the budget, it's truncated at the nearest line boundary with a `[truncated]` marker.
+Content exceeding the budget is truncated at the nearest line boundary with a `[truncated]` marker.
 
-## How It Works
+---
 
-### Indexing
+## Language & Format Support
 
-1. **Project detection:** Walks up from CWD looking for `.git`, `package.json`, etc.
-2. **File collection:** Scans project tree, respects `.gitignore`-style rules (skips `node_modules`, `.next`, `dist`, etc.)
-3. **Code parsing:** Tree-sitter WASM parses each file into an AST, extracts symbols with byte offsets
-4. **Doc parsing:** Heading hierarchy parser splits docs into sections with byte offsets
-5. **Storage:** Everything goes into a single SQLite database at `~/.contextlens/<project>/index.db`
-6. **Search indexing:** FTS5 (Porter stemming) + trigram index for fuzzy matching
+### Code (tree-sitter AST)
 
-### Incremental Updates
+| Language | Extensions |
+|----------|-----------|
+| TypeScript / TSX | `.ts` `.tsx` |
+| JavaScript / JSX | `.js` `.jsx` |
+| Python | `.py` |
+| Go | `.go` |
+| Rust | `.rs` |
 
-On subsequent `index` calls, only files with changed content hashes are re-indexed. Unchanged files are skipped (~100ms for a 150-file project with 5 changed files).
+All grammars are **bundled** — no additional downloads. Other languages fall back to regex extraction.
 
-### Storage
+### Docs (heading hierarchy)
 
-- **Location:** `~/.contextlens/<project-name>-<hash>/index.db`
-- **Size:** ~2-3 MB for a medium project (25K LOC)
-- **Format:** SQLite with WAL mode (concurrent read-safe)
+`.md` · `.mdx` · `.rst` · `.txt` · `.adoc`
 
-## Limitations
+---
 
-1. **Tree-sitter WASM grammar availability:** Languages without a `.wasm` grammar file fall back to regex extraction. To add grammar support, place the WASM file at `~/.contextlens/grammars/tree-sitter-<language>.wasm`.
+## Performance
 
-2. **No semantic search:** ContextLens uses keyword + fuzzy matching, not embeddings. It finds `parseDate` from the query `parse` but won't find "date formatting utility" from "how do I format timestamps."
-
-3. **Single-project scope:** Each instance indexes one project root. For monorepos, it indexes from the detected root (where `.git` lives).
-
-4. **No real-time file watching:** The index is updated when you call the `index` tool. It doesn't auto-detect file changes between calls.
-
-5. **Large files:** Files over 1MB are indexed but retrieval of very large symbols (>5000 lines) may hit token budget limits. Use `max_tokens` to control.
-
-## Benchmarks
-
-Measured on a 26K LOC TypeScript/React project (179 files, 2,348 symbols, 127 doc sections):
+Measured on a 26K LOC project (179 files):
 
 | Metric | Value |
 |--------|-------|
-| Cold index time (with tree-sitter) | **2.2 seconds** |
+| Cold index | **2.2s** |
 | Incremental index (no changes) | **39ms** |
-| Symbols extracted | **2,348** (functions, variables, types, interfaces, classes) |
-| Doc sections extracted | **127** |
 | Search latency | ~15ms |
-| Tool description overhead | ~1,200 tokens |
-| Average retrieval size | ~800 tokens |
-| DB size on disk | **2.5 MB** |
+| DB size | **2.5 MB** |
+| Symbols extracted | 2,348 |
 
-### Token Efficiency vs Reading Full Files
+---
 
-| Scenario | Full File Read | ContextLens | Savings |
-|----------|---------------|-------------|---------|
-| Find one function in 800-line file | ~3,200 tokens | ~800 tokens | **75%** |
-| Search + retrieve from 2300-line file | ~9,200 tokens | ~1,400 tokens | **85%** |
-| Explore 3 related functions across files | ~15,000 tokens | ~4,200 tokens | **72%** |
-| i18n keys from 7 locale files | ~22,400 tokens | ~4,500 tokens | **80%** |
+## Limitations
+
+- **No semantic search** — keyword + fuzzy matching only. Finds `parseDate` from `parse` but not "timestamp formatter" from natural language.
+- **No file watching** — index is updated when you call `index`, not on file changes.
+- **Single project scope** — one root per instance. For monorepos, indexes from the `.git` root.
+- **Large files** — files over 1MB are indexed; symbols over 5,000 lines may hit token budget limits.
+
+---
+
+## Prerequisites
+
+- **Node.js 20+** (LTS recommended)
+- Any MCP-compatible coding agent
+
+### Platform Support
+
+| Platform | Status |
+|----------|--------|
+| macOS (Apple Silicon & Intel) | Fully supported |
+| Linux (x64, arm64) | Fully supported |
+| Windows (x64) | Supported (WSL recommended) |
+
+---
 
 ## License
 
-MIT
+MIT — Copyright (c) 2026 [Davor Cukeric](https://davor.cukeric.com)
 
-## Author
-
-Davor Cukeric — [davor.cukeric.com](https://davor.cukeric.com) | [github.com/cukeric](https://github.com/cukeric)
-
-Copyright (c) 2026 Davor Cukeric. All rights reserved.
+[github.com/cukeric](https://github.com/cukeric)
