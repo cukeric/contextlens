@@ -6,7 +6,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+ssh://git@github.com/cukeric/contextlens.git"
+    "url": "git+https://github.com/cukeric/contextlens.git"
   },
   "homepage": "https://github.com/cukeric/contextlens#readme",
   "bugs": {
@@ -31,7 +31,9 @@
   "types": "./dist/index.d.ts",
   "files": [
     "dist",
-    "grammars"
+    "grammars",
+    "LICENSE",
+    "THIRD-PARTY-NOTICES.md"
   ],
   "scripts": {
     "build": "tsc",

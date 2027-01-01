@@ -4,7 +4,6 @@
 
 **Token-efficient MCP server for precise code & doc retrieval**
 
-[![npm version](https://img.shields.io/npm/v/@cukeric/contextlens?style=flat-square&color=4F7CAC)](https://www.npmjs.com/package/@cukeric/contextlens)
 [![Node.js 20+](https://img.shields.io/badge/node-20%2B-brightgreen?style=flat-square)](https://nodejs.org)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
 [![MCP Compatible](https://img.shields.io/badge/MCP-compatible-purple?style=flat-square)](https://modelcontextprotocol.io)
@@ -165,45 +164,14 @@ pie title Tool overhead comparison
 
 ## Installation
 
-### Option 1 — npx (Zero install, recommended)
-
-Add to your project's `.mcp.json`:
-
-```json
-{
-  "mcpServers": {
-    "contextlens": {
-      "type": "stdio",
-      "command": "npx",
-      "args": ["-y", "@cukeric/contextlens"]
-    }
-  }
-}
-```
-
-### Option 2 — Global install
+### Build it from source
 
 ```bash
-npm install -g @cukeric/contextlens
+git clone https://github.com/cukeric/contextlens.git
+cd contextlens && npm ci && npm run build
 ```
 
-```json
-{
-  "mcpServers": {
-    "contextlens": {
-      "type": "stdio",
-      "command": "contextlens"
-    }
-  }
-}
-```
-
-### Option 3 — Local dev
-
-```bash
-git clone git@github.com:cukeric/contextlens.git
-cd contextlens && npm install && npm run build
-```
+Then point your MCP client at the built file:
 
 ```json
 {
@@ -237,8 +205,8 @@ Add to `~/.gemini/settings.json`:
 {
   "mcpServers": {
     "contextlens": {
-      "command": "npx",
-      "args": ["-y", "@cukeric/contextlens"]
+      "command": "node",
+      "args": ["/path/to/contextlens/dist/index.js"]
     }
   }
 }
@@ -255,8 +223,8 @@ Add to VS Code `settings.json`:
 {
   "github.copilot.chat.experimental.mcpServers": {
     "contextlens": {
-      "command": "npx",
-      "args": ["-y", "@cukeric/contextlens"]
+      "command": "node",
+      "args": ["/path/to/contextlens/dist/index.js"]
     }
   }
 }
@@ -321,3 +289,5 @@ flowchart LR
 ## License
 
 MIT — Copyright (c) 2026 [Davor Cukeric](https://davor.cukeric.com) · [github.com/cukeric](https://github.com/cukeric)
+
+The bundled tree-sitter grammars belong to their own authors: see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
