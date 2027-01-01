@@ -1,177 +1,62 @@
-<div align="center">
+<p align="center"><img src="assets/banner.png" alt="ContextLens: a map of your code, so AI agents don’t have to read all of it. A cartoon Davor holds a magnifying glass over lines of code." width="100%"></p>
 
-# ContextLens
+<p align="center"><b><a href="https://davor.cukeric.com/projects/contextlens">Full write-up with live demos</a></b> &nbsp;·&nbsp; <a href="#what-it-saves">What it saves</a> &nbsp;·&nbsp; <a href="#set-it-up">Set it up</a> &nbsp;·&nbsp; <a href="https://github.com/cukeric/contextlense-turbo">The Turbo version</a></p>
 
-**Token-efficient MCP server for precise code & doc retrieval**
+Ask an AI coding agent about one function and it often reads the whole file, then the next one, then the one after that. You pay for every line.
 
-[![Node.js 20+](https://img.shields.io/badge/node-20%2B-brightgreen?style=flat-square)](https://nodejs.org)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
-[![MCP Compatible](https://img.shields.io/badge/MCP-compatible-purple?style=flat-square)](https://modelcontextprotocol.io)
+ContextLens gives the agent a map. It indexes your project once, on your own machine, and the agent asks for the exact piece it needs.
 
-Built for AI coding agents that burn through context windows reading full files when they only need one function.
-
-**Claude Code · Gemini CLI · GitHub Copilot · Cursor · Windsurf**
-
-</div>
-
----
-
-## The Problem
-
-Every file read by an AI agent costs tokens — even when it only needs one function from a 300-line file.
+## Before and after
 
 ```mermaid
 flowchart LR
-    A["🤖 Agent needs\ngetSession()"] --> B{Without\nContextLens}
-    B --> C["Read auth.ts\n~3,200 tokens"]
-    B --> D["Read middleware.ts\n~2,800 tokens"]
-    B --> E["Read types.ts\n~1,600 tokens"]
-    C & D & E --> F["😰 7,600 tokens\nfor one function"]
-
-    A --> G{With\nContextLens}
-    G --> H["search('getSession')\n~600 tokens"]
-    H --> I["get(id, max=500)\n~500 tokens"]
-    I --> J["✅ 1,100 tokens\nExact result"]
+    Q(["Where is<br/>getSession?"])
+    Q --> A["Read three files"] --> B["about 7,600 tokens"]
+    Q --> C["Search the map"] --> D["Get one function"] --> E["about 1,100 tokens"]
+    classDef sky fill:#a9c9f0,stroke:#15171c,color:#15171c
+    classDef red fill:#e8553a,stroke:#15171c,color:#fff
+    classDef ok fill:#39a673,stroke:#15171c,color:#fff
+    class Q sky
+    class A,B red
+    class C,D,E ok
 ```
 
----
+## What it saves
 
-## Architecture
+Estimates from my own tests on a 26,000-line TypeScript and React project:
 
-ContextLens indexes your codebase once using **tree-sitter AST parsing** and stores everything in a local SQLite database. Your agent queries the index instead of reading files.
+| The job | Reading whole files | With ContextLens | Saved |
+|---|--:|--:|--:|
+| Find one function in an 800-line file | 3,200 tokens | 800 | **75%** |
+| Search and fetch from a 2,300-line file | 9,200 tokens | 1,400 | **85%** |
+| Explore three related functions | 15,000 tokens | 4,200 | **72%** |
+| Check translations in seven files | 22,400 tokens | 4,500 | **80%** |
 
-```mermaid
-flowchart TD
-    subgraph src["Your Project"]
-        direction LR
-        ts[".ts / .tsx"]
-        js[".js / .jsx"]
-        py[".py"]
-        go[".go / .rs"]
-        md[".md / .rst"]
-    end
+Indexing that project took about two seconds. Your numbers will differ.
 
-    subgraph parse["Parse Layer"]
-        ast["tree-sitter\nAST Parser"]
-        doc["Heading\nHierarchy Parser"]
-    end
+## The seven tools your agent gets
 
-    subgraph idx["SQLite Index  (~/.contextlens/project/index.db)"]
-        sym["Symbols\nfunctions · classes · types · exports"]
-        sec["Doc Sections\nheadings · content blocks"]
-        fts["FTS5 Full-Text\n+ Trigram Fuzzy Index"]
-    end
+| Tool | What it does |
+|---|---|
+| `index` | Reads the project. After the first time, only the files that changed |
+| `search` | Finds functions, types and doc sections by name, typos included |
+| `get` | Fetches one piece, within a size you set |
+| `outline` | Shows what’s in a file without its contents |
+| `references` | Finds where something is used |
+| `context` | Bundles a piece with the things related to it |
+| `status` | Says what’s in the map and how big it is |
 
-    subgraph tools["7 MCP Tools — 1,200 token overhead"]
-        direction LR
-        s["search"]
-        g["get"]
-        o["outline"]
-        r["references"]
-        c["context"]
-        st["status"]
-    end
+## Set it up
 
-    agent["🤖 AI Agent"]
-
-    ts & js & py & go --> ast
-    md --> doc
-    ast --> sym
-    doc --> sec
-    sym & sec --> fts
-    fts --> tools
-    tools <--> agent
-```
-
----
-
-## Agent Workflow
-
-```mermaid
-sequenceDiagram
-    participant Agent as 🤖 AI Agent
-    participant CL as ContextLens
-    participant DB as SQLite Index
-
-    Agent->>CL: index()
-    CL->>DB: walk files → parse AST → extract symbols
-    DB-->>CL: 2,348 symbols · 127 sections
-    CL-->>Agent: ready in 2.2s
-
-    Agent->>CL: search("auth middleware")
-    CL->>DB: FTS5 query + trigram fuzzy
-    DB-->>CL: 10 ranked matches
-    CL-->>Agent: ~600 tokens
-
-    Agent->>CL: get("src/auth.ts::getSession", max_tokens=500)
-    CL->>DB: fetch symbol by ID
-    DB-->>CL: function body + signature
-    CL-->>Agent: ~500 tokens
-
-    Agent->>CL: references("getSession")
-    CL->>DB: scan call sites
-    DB-->>CL: 8 usages across 4 files
-    CL-->>Agent: ~400 tokens
-```
-
----
-
-## Token Savings
-
-Measured on a 26K LOC TypeScript/React project (179 files, 2,348 symbols):
-
-```mermaid
-xychart-beta
-    title "Tokens consumed — Full file read vs ContextLens"
-    x-axis ["Find function", "Search + retrieve", "3 related fns", "i18n keys (7 files)"]
-    y-axis "Tokens" 0 --> 25000
-    bar [3200, 9200, 15000, 22400]
-    bar [800, 1400, 4200, 4500]
-```
-
-| Scenario | Full read | ContextLens | Savings |
-|----------|----------:|------------:|:-------:|
-| Find one function in 800-line file | 3,200 | 800 | **75%** |
-| Search + retrieve from 2,300-line file | 9,200 | 1,400 | **85%** |
-| Explore 3 related functions across files | 15,000 | 4,200 | **72%** |
-| i18n keys across 7 locale files | 22,400 | 4,500 | **80%** |
-
-> **~1.9× more tasks per context window** in typical multi-call coding sessions.
-
----
-
-## Tools
-
-| Tool | What it does | Typical cost |
-|------|-------------|:------------:|
-| `index` | Parse & index project (incremental) | ~200 tokens |
-| `search` | Find symbols/sections by name — fuzzy + stemmed | ~600 tokens |
-| `get` | Retrieve content by ID with token budget | ~800 tokens |
-| `outline` | File skeleton — symbols for code, headings for docs | ~400 tokens |
-| `references` | Find all usages of a symbol | ~500 tokens |
-| `context` | Smart bundle — target + related + references | ~2,000 tokens |
-| `status` | Index stats and health check | ~200 tokens |
-
-**Total tool description overhead: ~1,200 tokens** — vs 4,000–7,000 for typical MCP servers.
-
-```mermaid
-pie title Tool overhead comparison
-    "ContextLens (1,200)" : 1200
-    "Typical MCP server (5,800)" : 5800
-```
-
----
-
-## Installation
-
-### Build it from source
+You need Node 20 or newer.
 
 ```bash
 git clone https://github.com/cukeric/contextlens.git
-cd contextlens && npm ci && npm run build
+cd contextlens
+npm ci && npm run build
 ```
 
-Then point your MCP client at the built file:
+Then add it to your agent. For Claude Code, put this in `.mcp.json` in your project:
 
 ```json
 {
@@ -185,109 +70,26 @@ Then point your MCP client at the built file:
 }
 ```
 
----
+Any other agent that supports [MCP](https://modelcontextprotocol.io) can use the same command. Ask it to index the project, and it’s ready.
 
-## Agent Setup
-
-<details>
-<summary><strong>Claude Code</strong></summary>
-
-Add the `.mcp.json` config from Option 1 to your project root. Claude Code reads it automatically.
-
-</details>
-
-<details>
-<summary><strong>Gemini CLI</strong></summary>
-
-Add to `~/.gemini/settings.json`:
-
-```json
-{
-  "mcpServers": {
-    "contextlens": {
-      "command": "node",
-      "args": ["/path/to/contextlens/dist/index.js"]
-    }
-  }
-}
-```
-
-</details>
-
-<details>
-<summary><strong>GitHub Copilot (VS Code)</strong></summary>
-
-Add to VS Code `settings.json`:
-
-```json
-{
-  "github.copilot.chat.experimental.mcpServers": {
-    "contextlens": {
-      "command": "node",
-      "args": ["/path/to/contextlens/dist/index.js"]
-    }
-  }
-}
-```
-
-</details>
-
-<details>
-<summary><strong>Cursor / Windsurf</strong></summary>
-
-Add to `.cursor/mcp.json` or `.windsurf/mcp.json` using the same format as Claude Code.
-
-</details>
-
----
-
-## Language & Format Support
+## Under the hood
 
 ```mermaid
 flowchart LR
-    subgraph code["Code — tree-sitter AST (bundled grammars)"]
-        direction TB
-        ts["TypeScript / TSX"]
-        js["JavaScript / JSX"]
-        py["Python"]
-        go["Go"]
-        rs["Rust"]
-    end
-
-    subgraph docs["Docs — heading hierarchy"]
-        direction TB
-        md["Markdown / MDX"]
-        rst["reStructuredText"]
-        txt["Plain text / AsciiDoc"]
-    end
-
-    code & docs --> idx["SQLite Index"]
+    F["Your code<br/>and docs"] --> T["Tree-sitter<br/>parser"] --> S[("SQLite index<br/>on your machine")] --> M["ContextLens"] <--> A(["Your AI agent"])
+    classDef sky fill:#a9c9f0,stroke:#15171c,color:#15171c
+    classDef sun fill:#f5c65b,stroke:#15171c,color:#15171c
+    class F,A sky
+    class T,S,M sun
 ```
 
----
+The index stays on your machine, and there’s no API key to set up.
 
-## Performance
+## Good to know
 
-| Metric | Value |
-|--------|------:|
-| Cold index (26K LOC) | **2.2s** |
-| Incremental index (no changes) | **39ms** |
-| Search latency | ~15ms |
-| DB size | **2.5 MB** |
-| Symbols extracted | 2,348 |
+- It finds words, not meanings. Searching “timestamp formatter” won’t find `parseDate`. [ContextLens Turbo](https://github.com/cukeric/contextlense-turbo) handles that.
+- It updates when the agent calls `index`, not each time you save.
 
----
+## Licence
 
-## Limitations
-
-- **No semantic search** — keyword + fuzzy only. Finds `parseDate` from `parse`, not "timestamp formatter" from natural language. → See [ContextLens Turbo](https://github.com/cukeric/contextlense-turbo) for semantic search.
-- **No file watching** — index updates when you call `index`, not on file changes.
-- **Single project scope** — indexes from the `.git` root.
-
----
-
-## License
-
-MIT — Copyright (c) 2026 [Davor Cukeric](https://davor.cukeric.com) · [github.com/cukeric](https://github.com/cukeric)
-
-The bundled tree-sitter grammars belong to their own authors: see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+MIT, copyright © 2026 [Davor Cukeric](https://davor.cukeric.com). The banner drawing is mine and isn’t part of that licence. The bundled grammars belong to their own authors, listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
